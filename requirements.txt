@@ -1,0 +1,9 @@
+google-genai
+fastapi
+uvicorn
+streamlit
+pymupdf
+faiss-cpu
+numpy
+python-dotenv
+requests
