@@ -20,7 +20,8 @@ import streamlit as st
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 
 ASK_TIMEOUT = 60      # Seconds. Long enough for a free-tier cold start.
-STATUS_TIMEOUT = 8    # Shorter, so a sleeping backend doesn't freeze page load.
+STATUS_TIMEOUT = 8  
+UPLOAD_TIMEOUT = 90  # Shorter, so a sleeping backend doesn't freeze page load.
 DEFAULT_TOP_K = 4
 PREVIEW_CHARS = 280   # Length of the chunk preview on a source card.
 
@@ -180,6 +181,15 @@ def fetch_status() -> tuple[bool, list[str] | None]:
     except BackendError:
         return online, None
     return online, [str(d) for d in documents] if isinstance(documents, list) else None
+
+def upload_pdf_to_backend(uploaded_file) -> dict:
+    """Upload a PDF to the backend for live indexing."""
+    return call_backend(
+        "POST",
+        "/upload",
+        UPLOAD_TIMEOUT,
+        files={"file": (uploaded_file.name, uploaded_file.getvalue(), "application/pdf")},
+    )
 
 
 def ask_backend(question: str, top_k: int) -> dict:
@@ -349,6 +359,7 @@ def render_sidebar() -> None:
 
         render_status()
         render_documents()
+        render_upload()
 
         section("Retrieval settings")
         st.slider("Sources to retrieve (top_k)", 2, 8, DEFAULT_TOP_K, key="top_k")
@@ -381,6 +392,27 @@ def render_documents() -> None:
             f'<div class="ura-doc"><span>📄</span><span>{html.escape(name)}</span></div>'
             for name in documents
         ))
+
+def render_upload() -> None:
+    section("Upload document")
+    uploaded = st.file_uploader(
+        "Add a university PDF",
+        type=["pdf"],
+        key="pdf_uploader",
+        label_visibility="collapsed",
+        disabled=not st.session_state.api_online,
+    )
+    if uploaded is not None:
+        if st.button("Index PDF", key="index_pdf_btn", width="stretch"):
+            with st.spinner(f"Indexing {uploaded.name}..."):
+                try:
+                    res = upload_pdf_to_backend(uploaded)
+                except BackendError as err:
+                    st.error(f"**{err.title}.** {err.detail}")
+                    return
+            st.session_state.api_online = None  # Refresh document list on rerun.
+            st.toast(f"Indexed {res['filename']} ({res['chunks_added']} chunks)", icon="✅")
+            st.rerun()
 
 
 def render_chat_actions() -> None:

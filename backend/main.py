@@ -162,3 +162,40 @@ def ask(request: AskRequest):
             request.top_k,
             request.question[:60],
         )
+        
+@app.post("/upload", response_model=UploadResponse)
+def upload(file: UploadFile = File(...)):
+    started = time.perf_counter()
+    status, chunks_added = 200, 0
+    filename = file.filename or ""
+    try:
+        if not filename.lower().endswith(".pdf"):
+            raise HTTPException(400, "Please upload a PDF file.")
+
+        file_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
+        if not file_bytes:
+            raise HTTPException(400, "The uploaded file is empty.")
+        if len(file_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(400, "File is too large. Maximum size is 10 MB.")
+
+        result = rag.add_pdf_to_index(file_bytes, filename)
+        chunks_added = result["chunks_added"]
+        return result
+    except HTTPException as exc:
+        status = exc.status_code
+        raise
+    except rag.RAGError as exc:
+        status = exc.status_code
+        raise to_http_error(exc) from exc
+    except Exception as exc:
+        status = 500
+        logger.exception("Unexpected error in /upload")
+        raise HTTPException(status, "Something went wrong while indexing the PDF.") from exc
+    finally:
+        logger.info(
+            "POST /upload | %d | %6.0f ms | chunks=%d | %r",
+            status,
+            (time.perf_counter() - started) * 1000,
+            chunks_added,
+            filename[:60],
+        )
