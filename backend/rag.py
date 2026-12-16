@@ -35,9 +35,6 @@ from pypdf import PdfReader
 load_dotenv()
 logger = logging.getLogger("rag")
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
 
 VECTORSTORE_DIR = "vectorstore"
 INDEX_PATH = os.path.join(VECTORSTORE_DIR, "index.faiss")
@@ -46,18 +43,15 @@ METADATA_PATH = os.path.join(VECTORSTORE_DIR, "metadata.json")
 EMBEDDING_MODEL = "gemini-embedding-001"
 GENERATION_MODEL = "gemini-3.5-flash-lite"
 
-# If the best chunk scores below this (cosine similarity), refuse without
-# calling the LLM. The default is a starting guess: calibrate it on your data.
 MIN_RELEVANCE = float(os.getenv("RAG_MIN_SCORE", "0.60"))
 
-# Upload limits and chunking
-MAX_PDF_PAGES = 30
-MIN_TEXT_CHARS = 50          # Less than this in a whole PDF means it is scanned.
-CHUNK_SIZE = 1000            # Maximum characters per chunk.
-CHUNK_MIN = 800              # Look for a natural break between this and CHUNK_SIZE.
+MAX_PDF_PAGES = 100
+MIN_TEXT_CHARS = 50
+CHUNK_SIZE = 1000
+CHUNK_MIN = 800
 CHUNK_OVERLAP = 150
-EMBED_BATCH_SIZE = 40        # The API accepts up to 100 texts per request.
-MAX_RATE_LIMIT_WAIT = 65     # Seconds one upload may spend waiting out 429s.
+EMBED_BATCH_SIZE = 40
+MAX_RATE_LIMIT_WAIT = 65
 
 CACHE_SIZE = 100
 NOT_FOUND_MESSAGE = "I could not find this information in the uploaded university documents."
@@ -76,16 +70,12 @@ Rules:
 client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY"),
     http_options=types.HttpOptions(
-        timeout=20_000,  # Milliseconds, per attempt.
-        # One retry for brief server faults. 429 is left out so the user hears at once.
+        timeout=20_000,
         retry_options=types.HttpRetryOptions(attempts=2, http_status_codes=[500, 502, 503, 504]),
     ),
 )
 
 
-# ---------------------------------------------------------------------------
-# Errors (each one knows which HTTP status it maps to)
-# ---------------------------------------------------------------------------
 
 class RAGError(Exception):
     status_code = 500
@@ -126,14 +116,11 @@ def _call_gemini(operation, **kwargs):
         if exc.code and exc.code >= 500:
             raise GeminiError("The AI service is temporarily unavailable.", 503) from exc
         raise GeminiError("The AI service rejected the request. Check the server log.") from exc
-    except Exception as exc:  # Timeouts and network failures from the HTTP layer.
+    except Exception as exc:
         logger.error("Could not reach Gemini: %r", exc)
         raise GeminiError("Could not reach the AI service. Please try again.", 503) from exc
 
 
-# ---------------------------------------------------------------------------
-# Index and metadata (loaded once, then shared)
-# ---------------------------------------------------------------------------
 
 class Resources(NamedTuple):
     index: "faiss.Index"
@@ -160,12 +147,11 @@ def _read_resources() -> Resources:
     if not all(isinstance(m, dict) and {"source", "page", "text"} <= m.keys() for m in metadata):
         raise IndexNotReadyError("Every metadata entry needs 'source', 'page' and 'text'.")
 
-    # Scores are only cosine similarity if the stored vectors have length 1.
     try:
         norm = float(np.linalg.norm(index.reconstruct(0)))
         if abs(norm - 1.0) > 0.01:
             logger.warning("Stored vectors are not normalised (norm=%.2f); scores are unreliable.", norm)
-    except Exception:  # Some index types cannot reconstruct vectors.
+    except Exception:
         pass
 
     return Resources(index, metadata)
@@ -176,7 +162,7 @@ def load_resources() -> Resources:
     global _resources
     if _resources is None:
         with _resources_lock:
-            if _resources is None:  # Another thread may have loaded it meanwhile.
+            if _resources is None:
                 _resources = _read_resources()
                 cache.clear()
     return _resources
@@ -197,16 +183,13 @@ def list_documents() -> list[str]:
         return []
 
 
-# ---------------------------------------------------------------------------
-# Query cache (thread-safe, least recently used entry is evicted first)
-# ---------------------------------------------------------------------------
 
 class QueryCache:
     def __init__(self, max_size: int):
         self.max_size = max_size
         self._items: OrderedDict = OrderedDict()
         self._lock = threading.Lock()
-        self.version = 0  # Goes up every time the cache is cleared.
+        self.version = 0
 
     def get(self, key):
         with self._lock:
@@ -217,7 +200,6 @@ class QueryCache:
 
     def put(self, key, value, version: int | None = None) -> None:
         with self._lock:
-            # Skip answers built from an index that has since changed.
             if version is not None and version != self.version:
                 return
             self._items[key] = copy.deepcopy(value)
@@ -239,9 +221,6 @@ def normalize_question(question: str) -> str:
     return " ".join(question.split()).casefold().rstrip("?.! ")
 
 
-# ---------------------------------------------------------------------------
-# Retrieval
-# ---------------------------------------------------------------------------
 
 def _relevance(raw_score: float, metric_type: int) -> float:
     """Convert a FAISS result to a 0-1 relevance score (higher is better).
@@ -290,7 +269,6 @@ def retrieve_chunks(query: str, top_k: int = 4) -> list[dict]:
         raise IndexNotReadyError(f"Embedding size {query_vec.shape[1]} != index size {index.d}.")
     faiss.normalize_L2(query_vec)
 
-    # Fetch extra candidates so removing duplicates still leaves top_k.
     scores, indices = index.search(query_vec, min(index.ntotal, top_k * 3))
     candidates = [
         {**metadata[idx], "score": _relevance(float(score), index.metric_type)}
@@ -301,9 +279,6 @@ def retrieve_chunks(query: str, top_k: int = 4) -> list[dict]:
     return deduplicate(candidates)[:top_k]
 
 
-# ---------------------------------------------------------------------------
-# Generation and grounding check
-# ---------------------------------------------------------------------------
 
 _BRACKET = re.compile(r"\[([^\[\]]*\bPages?\s*\d+[^\[\]]*)\]", re.IGNORECASE)
 _CITATION = re.compile(
@@ -349,7 +324,6 @@ def _generate(question: str, chunks: list[dict]) -> tuple[str, list[dict], bool]
         client.models.generate_content,
         model=GENERATION_MODEL,
         contents=f"CONTEXT:\n{context}\n\nSTUDENT QUESTION: {question}",
-        # Temperature stays at its default, as Google advises for Gemini 3 models.
         config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
     )
     text = (response.text or "").strip()
@@ -362,7 +336,6 @@ def _generate(question: str, chunks: list[dict]) -> tuple[str, list[dict], bool]
     if NOT_FOUND_MESSAGE.rstrip(".").casefold() in text.casefold():
         return NOT_FOUND_MESSAGE, [], True
 
-    # Fail closed: an answer we cannot trace to a source is not shown or cached.
     logger.warning("Discarded an answer with no verifiable citation: %r", text[:300])
     return NOT_FOUND_MESSAGE, [], False
 
@@ -374,13 +347,13 @@ def ask_question(query: str, top_k: int = 4) -> dict:
     if cached:
         return {**cached, "cache_hit": True}
 
-    load_resources()         # The first load clears the cache, so do it before...
-    version = cache.version  # ...noting which index this answer will come from.
+    load_resources()
+    version = cache.version
     chunks = retrieve_chunks(query, top_k=top_k)
     best = chunks[0]["score"] if chunks else 0.0
     logger.info("Top relevance %.3f (threshold %.2f)", best, MIN_RELEVANCE)
 
-    if best < MIN_RELEVANCE:  # Zero-hallucination guard: the LLM is never called.
+    if best < MIN_RELEVANCE:
         answer, sources, cacheable = NOT_FOUND_MESSAGE, [], True
     else:
         answer, sources, cacheable = _generate(query, chunks)
@@ -391,15 +364,11 @@ def ask_question(query: str, top_k: int = 4) -> dict:
     return {**result, "cache_hit": False}
 
 
-# ---------------------------------------------------------------------------
-# Live PDF upload
-# ---------------------------------------------------------------------------
 
 def clean_filename(filename: str) -> str:
     """Make an uploaded name safe to store and to cite."""
     name = unicodedata.normalize("NFC", filename).replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(ch for ch in " ".join(name.split()) if ch.isprintable())
-    # [ ] and ; would break the "[file.pdf, Page X]" citation format.
     return name.translate(str.maketrans("[];", "(),"))
 
 
@@ -458,7 +427,7 @@ def split_text(text: str) -> list[str]:
         chunks.append(text[start:end].strip())
 
         start = end - CHUNK_OVERLAP
-        boundary = re.search(r"\s", text[start:end])  # Don't begin mid-word.
+        boundary = re.search(r"\s", text[start:end])
         if boundary:
             start += boundary.end()
     chunks.append(text[start:].strip())
@@ -496,14 +465,14 @@ def _save_to_disk(index, metadata: list, previous_index) -> None:
     """Replace both files, leaving a matching pair even if a write fails."""
     index_tmp, metadata_tmp = INDEX_PATH + ".tmp", METADATA_PATH + ".tmp"
     try:
-        faiss.write_index(index, index_tmp)  # Write both in full before replacing.
+        faiss.write_index(index, index_tmp)
         with open(metadata_tmp, "w", encoding="utf-8") as f:
             json.dump(metadata, f, ensure_ascii=False, indent=2)
         os.replace(index_tmp, INDEX_PATH)
         try:
             os.replace(metadata_tmp, METADATA_PATH)
         except OSError:
-            faiss.write_index(previous_index, INDEX_PATH)  # Roll back.
+            faiss.write_index(previous_index, INDEX_PATH)
             raise
     except Exception as exc:
         logger.error("Could not save the index: %r", exc)
@@ -525,8 +494,7 @@ def add_pdf_to_index(file_bytes: bytes, filename: str) -> dict:
     if len(name) <= 4 or not name.casefold().endswith(".pdf"):
         raise RAGError("Upload a file with a name ending in .pdf.", 400)
 
-    # Also guarantees the index is loaded. Call it before taking the lock it uses.
-    _reject_duplicate(load_resources().metadata, name)  # Before paying for embeddings.
+    _reject_duplicate(load_resources().metadata, name)
 
     pages = _extract_pages(file_bytes)
     new_chunks = [
@@ -538,18 +506,16 @@ def add_pdf_to_index(file_bytes: bytes, filename: str) -> dict:
 
     with _resources_lock:
         current = _resources
-        _reject_duplicate(current.metadata, name)  # Another upload may have finished first.
+        _reject_duplicate(current.metadata, name)
         if vectors.shape[1] != current.index.d:
             raise IndexNotReadyError(f"Embedding size {vectors.shape[1]} != index size {current.index.d}.")
 
-        # FAISS is not safe to modify while other threads search it, so change a
-        # copy and swap it in. Readers see the old index or the new one, never half.
         index = faiss.clone_index(current.index)
         index.add(vectors)
         metadata = current.metadata + new_chunks
         _save_to_disk(index, metadata, current.index)
         _resources = Resources(index, metadata)
-        cache.clear()  # Old "not found" answers may now be answerable.
+        cache.clear()
 
     return {
         "filename": name,
@@ -559,9 +525,6 @@ def add_pdf_to_index(file_bytes: bytes, filename: str) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Command line
-# ---------------------------------------------------------------------------
 
 def calibrate() -> None:
     """Compare top scores for on-topic and off-topic questions (embedding calls only).

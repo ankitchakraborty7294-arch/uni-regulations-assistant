@@ -13,17 +13,14 @@ from datetime import datetime
 import requests
 import streamlit as st
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 
-ASK_TIMEOUT = 60      # Seconds. Long enough for a free-tier cold start.
+ASK_TIMEOUT = 60
 STATUS_TIMEOUT = 8  
-UPLOAD_TIMEOUT = 90  # Shorter, so a sleeping backend doesn't freeze page load.
+UPLOAD_TIMEOUT = 180
 DEFAULT_TOP_K = 4
-PREVIEW_CHARS = 280   # Length of the chunk preview on a source card.
+PREVIEW_CHARS = 280
 
 USER_AVATAR = ":material/person:"
 ASSISTANT_AVATAR = ":material/school:"
@@ -35,7 +32,6 @@ SUGGESTIONS = (
     "Summarize the key rules for placement drives",
 )
 
-# Translucent greys and inherited text colour keep this readable in both themes.
 CUSTOM_CSS = """
 <style>
 :root {
@@ -97,9 +93,6 @@ CUSTOM_CSS = """
 """
 
 
-# ---------------------------------------------------------------------------
-# Backend client
-# ---------------------------------------------------------------------------
 
 class BackendError(Exception):
     """A failed request, described in words that can be shown to the user."""
@@ -108,15 +101,15 @@ class BackendError(Exception):
         super().__init__(detail)
         self.title = title
         self.detail = detail
-        self.level = level        # "warning" (worth retrying) or "error"
-        self.offline = offline    # True when the server could not be reached
+        self.level = level
+        self.offline = offline
 
 
 def call_backend(method: str, path: str, timeout: float, **kwargs) -> dict:
     """Send one request and return the JSON object, or raise BackendError."""
     try:
         response = requests.request(method, f"{BACKEND_URL}{path}", timeout=timeout, **kwargs)
-    except requests.Timeout:  # Must precede ConnectionError: ConnectTimeout is both.
+    except requests.Timeout:
         raise BackendError(
             "The server took too long to respond",
             "It may still be waking up. Wait a moment, then try again.",
@@ -215,7 +208,6 @@ def ask_backend(question: str, top_k: int) -> dict:
             "error": {"title": err.title, "detail": err.detail, "level": err.level},
         }
 
-    # A successful answer proves the API is up. Reload the sidebar if it had failed.
     st.session_state.api_online = True if st.session_state.documents is not None else None
     sources = data.get("sources")
     return {
@@ -226,9 +218,6 @@ def ask_backend(question: str, top_k: int) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Formatting helpers
-# ---------------------------------------------------------------------------
 
 def match_label(score) -> str | None:
     """Turn a 0-1 similarity score into '87% match'."""
@@ -298,14 +287,11 @@ def build_chat_markdown(messages: list[dict]) -> str:
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# Session state and callbacks
-# ---------------------------------------------------------------------------
 
 def init_state() -> None:
     st.session_state.setdefault("messages", [])
-    st.session_state.setdefault("pending", None)     # Question awaiting an answer.
-    st.session_state.setdefault("api_online", None)  # None means "check now".
+    st.session_state.setdefault("pending", None)
+    st.session_state.setdefault("api_online", None)
     st.session_state.setdefault("documents", None)
 
 
@@ -337,9 +323,6 @@ def request_status_check() -> None:
     st.session_state.api_online = None
 
 
-# ---------------------------------------------------------------------------
-# Sidebar
-# ---------------------------------------------------------------------------
 
 def section(title: str) -> None:
     html_block(f'<div class="ura-section">{title}</div>')
@@ -410,7 +393,7 @@ def render_upload() -> None:
                 except BackendError as err:
                     st.error(f"**{err.title}.** {err.detail}")
                     return
-            st.session_state.api_online = None  # Refresh document list on rerun.
+            st.session_state.api_online = None
             st.toast(f"Indexed {res['filename']} ({res['chunks_added']} chunks)", icon="✅")
             st.rerun()
 
@@ -425,7 +408,7 @@ def render_chat_actions() -> None:
         mime="text/markdown",
         icon=":material/download:",
         disabled=not messages,
-        on_click="ignore",  # Downloading shouldn't rerun the app.
+        on_click="ignore",
         width="stretch",
     )
     st.button(
@@ -437,9 +420,6 @@ def render_chat_actions() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Main area
-# ---------------------------------------------------------------------------
 
 def render_welcome() -> None:
     html_block(
@@ -499,12 +479,9 @@ def answer_pending_question() -> None:
     with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
         with st.spinner("Searching university documents..."):
             reply = ask_backend(st.session_state.pending, st.session_state.top_k)
-            # Save before the next st.* call. If the user touched a widget while
-            # waiting, Streamlit stops this run at that call, and the reply (and
-            # the request quota it used) would otherwise be lost.
             st.session_state.messages.append(reply)
             st.session_state.pending = None
-    st.rerun()  # Redraw so the sidebar export and chat input are up to date.
+    st.rerun()
 
 
 def main() -> None:
@@ -522,7 +499,6 @@ def main() -> None:
         disabled=st.session_state.pending is not None,
     )
 
-    # A placeholder, so the welcome screen disappears as soon as a chat starts.
     welcome = st.empty()
     if not st.session_state.messages:
         with welcome.container():

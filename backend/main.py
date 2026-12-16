@@ -16,24 +16,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-if __package__:  # Started as backend.main
+if __package__:
     from . import rag
-else:            # Started as main, from inside the backend folder
+else:
     import rag
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(message)s", datefmt="%H:%M:%S"
 )
-for noisy in ("httpx", "google_genai"):  # Hide the SDK's per-request chatter.
+for noisy in ("httpx", "google_genai"):
     logging.getLogger(noisy).setLevel(logging.WARNING)
 logger = logging.getLogger("api")
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
-# ---------------------------------------------------------------------------
-# Request and response models (the contract with the frontend)
-# ---------------------------------------------------------------------------
 
 class AskRequest(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
@@ -73,7 +70,7 @@ class UploadResponse(BaseModel):
 def to_http_error(exc: rag.RAGError) -> HTTPException:
     """Turn a pipeline error into the matching HTTP response."""
     if isinstance(exc, rag.IndexNotReadyError):
-        logger.error("%s", exc)  # File paths stay in the log, not in the response.
+        logger.error("%s", exc)
         return HTTPException(exc.status_code, "The document index is not loaded on the server.")
     headers = None
     if isinstance(exc, rag.RateLimitError):
@@ -81,9 +78,6 @@ def to_http_error(exc: rag.RAGError) -> HTTPException:
     return HTTPException(exc.status_code, str(exc), headers=headers)
 
 
-# ---------------------------------------------------------------------------
-# Application
-# ---------------------------------------------------------------------------
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -116,8 +110,6 @@ async def validation_error(_: Request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
-# Endpoints are plain `def` on purpose: FastAPI runs them in a thread pool, so a
-# blocking Gemini call does not stall other requests.
 
 @app.get("/health", response_model=HealthResponse)
 def health():
@@ -144,7 +136,7 @@ def ask(request: AskRequest):
         result = rag.ask_question(request.question, request.top_k)
         cache_status = "HIT" if result["cache_hit"] else "MISS"
         source_count = len(result["sources"])
-        return result  # AskResponse drops the internal cache_hit field.
+        return result
     except rag.RAGError as exc:
         status = exc.status_code
         raise to_http_error(exc) from exc
