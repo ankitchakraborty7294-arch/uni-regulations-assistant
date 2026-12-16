@@ -25,12 +25,7 @@ PREVIEW_CHARS = 280
 USER_AVATAR = ":material/person:"
 ASSISTANT_AVATAR = ":material/school:"
 
-SUGGESTIONS = (
-    "What are the TPC placement policies?",
-    "What is the eligibility criteria for campus placements?",
-    "What is the internal and external marks distribution?",
-    "Summarize the key rules for placement drives",
-)
+
 
 CUSTOM_CSS = """
 <style>
@@ -68,12 +63,6 @@ CUSTOM_CSS = """
     font-size: clamp(1.6rem, 4vw, 2.2rem);
 }
 .ura-subtitle { opacity: 0.7; margin-top: 0.6rem; }
-[class*="st-key-suggestion_"] button {
-    min-height: 4.75rem; padding: 0.8rem 1rem; justify-content: flex-start;
-    border: 1px solid var(--ura-line); border-radius: 12px; background: var(--ura-wash);
-}
-[class*="st-key-suggestion_"] button div { justify-content: flex-start; text-align: left; }
-[class*="st-key-suggestion_"] button:hover { border-color: var(--ura-accent); color: inherit; }
 
 /* Answer footer and source cards */
 .ura-meta { font-size: 0.78rem; opacity: 0.65; margin-bottom: 0.25rem; }
@@ -420,7 +409,6 @@ def render_chat_actions() -> None:
     )
 
 
-
 def render_welcome() -> None:
     html_block(
         '<div class="ura-welcome">'
@@ -428,17 +416,6 @@ def render_welcome() -> None:
         '<div class="ura-subtitle">Ask about placements, eligibility, marks and other '
         "university rules.</div></div>"
     )
-    for row in (SUGGESTIONS[:2], SUGGESTIONS[2:]):
-        for column, question in zip(st.columns(2), row):
-            column.button(
-                question,
-                key=f"suggestion_{SUGGESTIONS.index(question)}",
-                on_click=queue_question,
-                args=(question,),
-                width="stretch",
-                wrap=True,
-            )
-
 
 def render_answer(message: dict) -> None:
     st.markdown(escape_dollars(message["content"]))
