@@ -1,0 +1,38 @@
+[
+  {
+    "id": "placements-eligible",
+    "category": "present",
+    "question": "What are the eligibility criteria for campus placements?",
+    "expected_source": "TPC Policies 2026-27_updated (1).pdf"
+  },
+  {
+    "id": "placement-drives",
+    "category": "present",
+    "question": "Summarize the key rules for placement drives.",
+    "expected_source": "TPC Policies 2026-27_updated (1).pdf"
+  },
+  {
+    "id": "marks-distribution",
+    "category": "present",
+    "question": "What is the internal and external marks distribution?",
+    "expected_source": "syllabus.pdf"
+  },
+  {
+    "id": "scholarship",
+    "category": "absent",
+    "question": "What scholarship is available for international exchange students?",
+    "expected_source": null
+  },
+  {
+    "id": "hostel-curfew",
+    "category": "absent",
+    "question": "What is the hostel curfew time?",
+    "expected_source": null
+  },
+  {
+    "id": "ambiguous-attendance",
+    "category": "ambiguous",
+    "question": "What is the minimum attendance rule?",
+    "expected_source": "syllabus.pdf"
+  }
+]
